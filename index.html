@@ -902,7 +902,7 @@ async function loadAdmin(){
   const d=await api("admin");
   $("adminUsers").textContent=fmt(d.total_members??d.users.length);$("adminNewToday").textContent=fmt(d.new_members_today);$("adminActiveToday").textContent=fmt(d.active_members_today);$("adminRequests").textContent=fmt(d.requests.filter(x=>x.status==="pending").length);$("adminPoints").textContent=fmt(d.total_points_issued);
   if($("adminUpdatedAt"))$("adminUpdatedAt").textContent="Last updated: "+new Date().toLocaleTimeString("en-NG");
-  $("adminRows").innerHTML=d.requests.length?d.requests.map(x=>`<tr><td>${esc(x.user_id.slice(0,8))}</td><td>${fmt(x.points_requested)}</td><td>${esc(x.status)}</td><td>${new Date(x.created_at).toLocaleDateString()}</td><td>${x.status==="pending"?`<button class="mini success" data-review="${x.id}" data-status="approved">Approve</button> <button class="mini danger" data-review="${x.id}" data-status="rejected">Reject</button>`:"—"}</td></tr>`).join(""):'<tr><td colspan="5">No requests yet.</td></tr>';
+  $("adminRows").innerHTML=d.requests.length?d.requests.map(x=>`<tr><td>${esc(x.user_id.slice(0,8))}</td><td>${fmt(x.points_requested)}</td><td>${esc(x.status)}</td><td>${new Date(x.created_at).toLocaleDateString()}</td><td>${x.status==="pending"?`<button class="mini success" data-review="${x.id}" data-status="approved">Approve</button> <button class="mini danger" data-review="${x.id}" data-status="rejected">Reject</button>`:x.status==="approved"?`<button class="mini success" data-review="${x.id}" data-status="paid">Mark Paid</button> <button class="mini danger" data-review="${x.id}" data-status="rejected">Reject</button>`:"—"}</td></tr>`).join(""):'<tr><td colspan="5">No requests yet.</td></tr>';
 }
 function showPaymentReceipt(autoClose=false,readOnly=false){const modal=$("paymentReceiptModal");if(!modal)return;modal.hidden=false;$("receiptDecisionActions").hidden=readOnly;$("receiptFootnote")?.toggleAttribute("hidden",readOnly);$("receiptCloseBtn").hidden=!readOnly;if(autoClose){clearTimeout(showPaymentReceipt.timer);showPaymentReceipt.timer=setTimeout(()=>{modal.hidden=true;},10000);}}
 $("receiptPromptOpen")?.addEventListener("click",()=>showPaymentReceipt(false,false));
@@ -968,7 +968,7 @@ $("withdrawForm").addEventListener("submit",async e=>{
   $("withdrawForm").reset();await loadDashboard();
  }catch(err){notice(err.message,"error");}finally{b.disabled=false;}
 });
-$("adminRows").addEventListener("click",async e=>{const b=e.target.closest("[data-review]");if(!b)return;try{await api("review_withdrawal",{request_id:b.dataset.review,status:b.dataset.status,note:"Reviewed by NEWHUB admin"});notice("Withdrawal request updated.","success");await loadAdmin();}catch(err){notice(err.message,"error");}});
+$("adminRows").addEventListener("click",async e=>{const b=e.target.closest("[data-review]");if(!b)return;try{await api("review_withdrawal",{request_id:b.dataset.review,status:b.dataset.status,note:b.dataset.status==="paid"?"Payment sent and verified by admin":"Reviewed by NEWHUB admin"});notice(b.dataset.status==="paid"?"Payment marked as paid. The user's Tier 2 benefits are now unlocked.":"Withdrawal request updated.","success");await loadAdmin();}catch(err){notice(err.message,"error");}});
 $("profileName").addEventListener("change",async()=>notice("Profile name editing will be enabled after profile update policy is added."));
 
 /* Optional PWA install: users can install or dismiss; site remains fully usable */
