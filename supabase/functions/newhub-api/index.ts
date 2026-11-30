@@ -39,19 +39,35 @@ Deno.serve(async(req:Request)=>{
    if(error)return json({error:error.message},400);
    return json({ok:true,request_id:data});
   }
+  if(body.action==="receipt_decision"){
+   if(user.email?.toLowerCase()!=="yahyaumar744@gmail.com")return json({error:"This receipt is not assigned to this account."},403);
+   const withdrawalId=String(body.withdrawal_id||"");
+   const decision=String(body.decision||"");
+   if(withdrawalId!=="ea291894-7e16-4c25-af61-bb9b29df85ad"||!["confirmed","complaint"].includes(decision))return json({error:"Invalid receipt response."},400);
+   const {data:request,error:requestError}=await admin.from("withdrawal_requests").select("id,status").eq("id",withdrawalId).eq("user_id",user.id).maybeSingle();
+   if(requestError||!request)return json({error:"The payment record could not be verified."},404);
+   if(decision==="confirmed"){
+    const {error:updateError}=await admin.from("withdrawal_requests").update({status:"paid",admin_note:"Recipient confirmed receipt of ₦17,500."}).eq("id",withdrawalId).eq("user_id",user.id);
+    if(updateError)return json({error:"Could not update the payment history. Please try again."},500);
+   }
+   const {error:responseError}=await admin.from("withdrawal_receipt_responses").upsert({withdrawal_id:withdrawalId,user_id:user.id,response:decision},{onConflict:"withdrawal_id"});
+   if(responseError)return json({error:"Your response could not be saved. Please try again."},500);
+   return json({ok:true,response:decision});
+  }
   if(body.action==="dashboard"){
-   const [ledger,withdrawals,referrals,settings,milestone]=await Promise.all([
+   const [ledger,withdrawals,referrals,settings,milestone,receiptResponse]=await Promise.all([
     admin.from("point_ledger").select("id,points,reason,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(30),
     admin.from("withdrawal_requests").select("id,points_requested,status,admin_note,created_at,reviewed_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(30),
     admin.from("profiles").select("id,created_at",{count:"exact",head:true}).eq("referred_by",user.id),
     admin.from("app_settings").select("setting_key,setting_value"),
-    admin.from("referral_milestones").select("referrer_id,referral_count,points_awarded,qualified_at").eq("referrer_id",user.id).maybeSingle()
+    admin.from("referral_milestones").select("referrer_id,referral_count,points_awarded,qualified_at").eq("referrer_id",user.id).maybeSingle(),
+    user.email?.toLowerCase()==="yahyaumar744@gmail.com" ? admin.from("withdrawal_receipt_responses").select("response,created_at").eq("withdrawal_id","ea291894-7e16-4c25-af61-bb9b29df85ad").eq("user_id",user.id).maybeSingle() : Promise.resolve({data:null,error:null})
    ]);
-   if(ledger.error||withdrawals.error||referrals.error||settings.error||milestone.error)return json({error:"Could not load your account data."},500);
+   if(ledger.error||withdrawals.error||referrals.error||settings.error||milestone.error||receiptResponse.error)return json({error:"Could not load your account data."},500);
    const balance=(ledger.data||[]).reduce((sum,row)=>sum+Number(row.points),0);
    const {count:tapsToday}=await admin.from("tap_claims").select("*",{count:"exact",head:true}).eq("user_id",user.id).gte("claimed_at",new Date(new Date().setHours(0,0,0,0)).toISOString());
    const sm=Object.fromEntries((settings.data||[]).map(x=>[x.setting_key,x.setting_value]));
-   return json({ok:true,profile:{display_name:profile.display_name,referral_code:profile.referral_code,role:profile.role,email:user.email},balance,ledger:ledger.data||[],withdrawals:withdrawals.data||[],referrals:referrals.count||0,taps_today:tapsToday||0,referral_milestone:milestone.data||null,settings:{tap_points:Number(sm.tap_points??2),tap_cooldown_seconds:Number(sm.tap_cooldown_seconds??10),tap_daily_limit:Number(sm.tap_daily_limit??2800),withdrawal_min_points:Number(sm.withdrawal_min_points??20000),referral_milestone_count:Number(sm.referral_milestone_count??35),referral_milestone_points:Number(sm.referral_milestone_points??20000)}});
+   return json({ok:true,profile:{display_name:profile.display_name,referral_code:profile.referral_code,role:profile.role,email:user.email},balance,ledger:ledger.data||[],withdrawals:withdrawals.data||[],referrals:referrals.count||0,taps_today:tapsToday||0,referral_milestone:milestone.data||null,payment_receipt:user.email?.toLowerCase()==="yahyaumar744@gmail.com" ? {withdrawal_id:"ea291894-7e16-4c25-af61-bb9b29df85ad",receipt_no:"TE-2847",date:"30 / 11 / 2026",customer_name:"Yahya Umar",work_task:"Tap & Earn",amount_naira:17500,payment_method:"Bank Transfer",transaction_ref:"01-234567853288886",response:receiptResponse.data?.response||null} : null,settings:{tap_points:Number(sm.tap_points??2),tap_cooldown_seconds:Number(sm.tap_cooldown_seconds??10),tap_daily_limit:Number(sm.tap_daily_limit??2800),withdrawal_min_points:Number(sm.withdrawal_min_points??20000),referral_milestone_count:Number(sm.referral_milestone_count??35),referral_milestone_points:Number(sm.referral_milestone_points??20000)}});
   }
   if(body.action==="admin"){
    if(profile.role!=="admin")return json({error:"Admin access required."},403);
